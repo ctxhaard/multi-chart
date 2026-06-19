@@ -1,0 +1,619 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Multi-Chart Viewer · Finimve</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+  <style>
+    /* ── Reset & base ─────────────────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg:        #0d1117;
+      --surface:   #161b22;
+      --surface2:  #1c2129;
+      --border:    #30363d;
+      --text:      #e6edf3;
+      --muted:     #7d8590;
+      --accent:    #4493f8;
+      --green:     #3fb950;
+      --red:       #f85149;
+      --gold:      #d29922;
+
+      --eu-bg:    rgba(68,147,248,0.12);
+      --eu-text:  #79c0ff;
+      --us-bg:    rgba(63,185,80,0.12);
+      --us-text:  #56d364;
+      --as-bg:    rgba(248,81,73,0.12);
+      --as-text:  #ff7b72;
+    }
+    html, body { height: 100%; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+      font-size: 13px;
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+    }
+
+    /* ── Header ──────────────────────────────────────────────────────────── */
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 20px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+    .logo { font-size: 1.1rem; font-weight: 700; letter-spacing: -0.3px; color: var(--text); }
+    .logo span { color: var(--accent); }
+
+    /* filtri regione */
+    .filters { display: flex; gap: 4px; }
+    .filter-btn {
+      padding: 4px 12px;
+      border-radius: 20px;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+      font-size: 12px;
+      transition: all .15s;
+    }
+    .filter-btn:hover { border-color: var(--accent); color: var(--text); }
+    .filter-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+
+    /* ricerca */
+    .search-wrap { position: relative; }
+    .search-wrap input {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--text);
+      font-size: 12px;
+      padding: 4px 10px 4px 28px;
+      width: 180px;
+      outline: none;
+      transition: border-color .15s;
+    }
+    .search-wrap input:focus { border-color: var(--accent); }
+    .search-wrap::before {
+      content: '🔍';
+      position: absolute;
+      left: 8px;
+      top: 50%;
+      transform: translateY(-50%);
+      font-size: 11px;
+      pointer-events: none;
+    }
+
+    /* pulsante aggiorna */
+    .btn-fetch {
+      margin-left: auto;
+      padding: 5px 14px;
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      transition: opacity .15s;
+    }
+    .btn-fetch:hover { opacity: .85; }
+    .btn-fetch:disabled { opacity: .45; cursor: default; }
+
+    /* status bar */
+    .status-bar {
+      font-size: 11px;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    /* ── Griglia ─────────────────────────────────────────────────────────── */
+    .grid-wrap { flex: 1; padding: 14px 16px 0; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+    }
+
+    /* ── Card ────────────────────────────────────────────────────────────── */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      transition: border-color .15s, box-shadow .15s;
+    }
+    .card:hover {
+      border-color: #444c56;
+      box-shadow: 0 4px 16px rgba(0,0,0,.4);
+    }
+    .card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; }
+    .card-info { flex: 1; min-width: 0; }
+    .card-name {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text);
+      line-height: 1.3;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .card-ticker { font-size: 10px; color: var(--muted); margin-top: 1px; }
+
+    .badge {
+      font-size: 9.5px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 4px;
+      white-space: nowrap;
+    }
+    .badge-Europa { background: var(--eu-bg); color: var(--eu-text); }
+    .badge-USA    { background: var(--us-bg); color: var(--us-text); }
+    .badge-Asia   { background: var(--as-bg); color: var(--as-text); }
+
+    /* grafico */
+    .chart-wrap { height: 90px; position: relative; }
+
+    /* prezzo e variazione */
+    .card-bottom { display: flex; justify-content: space-between; align-items: baseline; }
+    .card-price { font-size: 12px; font-weight: 700; color: var(--text); }
+    .card-currency { font-size: 10px; color: var(--muted); margin-left: 3px; }
+    .card-change { font-size: 11px; font-weight: 600; }
+    .up   { color: var(--green); }
+    .down { color: var(--red); }
+    .flat { color: var(--muted); }
+    .no-data { font-size: 11px; color: var(--muted); text-align: center; padding: 28px 0; }
+
+    /* ── Paginazione ─────────────────────────────────────────────────────── */
+    .pagination {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 10px;
+      padding: 14px 16px;
+      border-top: 1px solid var(--border);
+      margin-top: 14px;
+    }
+    .page-btn {
+      padding: 5px 16px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: transparent;
+      color: var(--text);
+      cursor: pointer;
+      font-size: 12px;
+      transition: background .15s;
+    }
+    .page-btn:hover:not(:disabled) { background: var(--surface2); }
+    .page-btn:disabled { opacity: .3; cursor: default; }
+    .page-info { font-size: 12px; color: var(--muted); min-width: 160px; text-align: center; }
+
+    /* ── Loading overlay ─────────────────────────────────────────────────── */
+    #overlay {
+      position: fixed; inset: 0;
+      background: rgba(13,17,23,.85);
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      gap: 14px;
+      z-index: 999;
+      font-size: 14px;
+      color: var(--text);
+    }
+    #overlay.hidden { display: none; }
+    .spinner {
+      width: 32px; height: 32px;
+      border: 3px solid var(--border);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin .7s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── Toast ───────────────────────────────────────────────────────────── */
+    #toast {
+      position: fixed;
+      bottom: 20px; right: 20px;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 16px;
+      font-size: 12px;
+      color: var(--text);
+      box-shadow: 0 4px 16px rgba(0,0,0,.5);
+      z-index: 200;
+      opacity: 0;
+      transition: opacity .3s;
+      pointer-events: none;
+    }
+    #toast.show { opacity: 1; }
+    #toast.ok   { border-left: 3px solid var(--green); }
+    #toast.err  { border-left: 3px solid var(--red); }
+  </style>
+</head>
+<body>
+
+<!-- Loading overlay -->
+<div id="overlay">
+  <div class="spinner"></div>
+  <span id="overlay-msg">Caricamento dati…</span>
+</div>
+
+<!-- Toast -->
+<div id="toast"></div>
+
+<!-- Header -->
+<header>
+  <div class="logo">Multi<span>Chart</span></div>
+
+  <div class="filters">
+    <button class="filter-btn active" data-region="all">Tutti</button>
+    <button class="filter-btn" data-region="Europa">🇪🇺 Europa</button>
+    <button class="filter-btn" data-region="USA">🇺🇸 USA</button>
+    <button class="filter-btn" data-region="Asia">🌏 Asia</button>
+  </div>
+
+  <div class="search-wrap">
+    <input id="search" type="text" placeholder="Cerca titolo…">
+  </div>
+
+  <div class="status-bar" id="status">–</div>
+
+  <button class="btn-fetch" id="btn-fetch">
+    <span id="fetch-icon">⟳</span> Aggiorna dati
+  </button>
+</header>
+
+<!-- Griglia -->
+<div class="grid-wrap">
+  <div class="grid" id="grid"></div>
+</div>
+
+<!-- Paginazione -->
+<div class="pagination">
+  <button class="page-btn" id="btn-prev">← Precedente</button>
+  <span class="page-info" id="page-info"></span>
+  <button class="page-btn" id="btn-next">Successivo →</button>
+</div>
+
+<script>
+// ── Costanti ──────────────────────────────────────────────────────────────────
+const PER_PAGE = 16;
+
+// ── Stato globale ─────────────────────────────────────────────────────────────
+let allTickers  = [];   // array dal server
+let allQuotes   = {};   // { ticker: [{date, adjClose, currency}] }
+let filtered    = [];   // sottoinsieme corrente
+let currentPage = 0;
+let currentFilter  = 'all';
+let currentSearch  = '';
+let chartInstances = {};  // { canvasId: Chart }
+let fetchPending   = false;
+
+// ── Utilità ───────────────────────────────────────────────────────────────────
+
+function fmt(value, currency) {
+  if (value == null || isNaN(value)) return '–';
+  // Per valute con prezzi piccoli (JPY, HKD, ecc.) usa 2 decimali;
+  // per prezzi molto grandi (JPY) mostra senza decimali
+  let decimals = 2;
+  if (value >= 10000) decimals = 0;
+  else if (value >= 1000) decimals = 1;
+  else if (value < 1) decimals = 4;
+  return value.toLocaleString('it-IT', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+}
+
+function fmtDate(dateStr) {
+  // dateStr: "2026-06-19" → "19 giu 2026"
+  const [y, m, d] = dateStr.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString('it-IT', { day: '2-digit', month: 'short', year: 'numeric' });
+}
+
+function showToast(msg, type = 'ok', duration = 4000) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.className = `show ${type}`;
+  setTimeout(() => { el.className = ''; }, duration);
+}
+
+function setOverlay(visible, msg = '') {
+  const el = document.getElementById('overlay');
+  el.classList.toggle('hidden', !visible);
+  if (msg) document.getElementById('overlay-msg').textContent = msg;
+}
+
+// ── Caricamento dati ──────────────────────────────────────────────────────────
+
+async function loadData() {
+  setOverlay(true, 'Caricamento dati…');
+  try {
+    const [tickRes, quoteRes] = await Promise.all([
+      fetch('/api/tickers').then(r => r.json()),
+      fetch('/api/quotes').then(r => r.json()),
+    ]);
+    allTickers = tickRes;
+    allQuotes  = quoteRes;
+    updateStatus();
+    applyFilter();
+  } catch (err) {
+    document.getElementById('status').textContent = 'Errore: ' + err.message;
+    showToast('Impossibile caricare i dati dal server.', 'err');
+  } finally {
+    setOverlay(false);
+  }
+}
+
+function updateStatus() {
+  const allDates = Object.values(allQuotes)
+    .flatMap(arr => arr.map(p => p.date));
+  const lastDate = allDates.length ? allDates.sort().at(-1) : null;
+  const el = document.getElementById('status');
+  if (lastDate) {
+    el.textContent = `${allTickers.length} titoli · agg. ${fmtDate(lastDate)}`;
+  } else {
+    el.textContent = 'Nessun dato — clicca Aggiorna dati';
+    el.style.color = 'var(--gold)';
+  }
+}
+
+// ── Filtro e ricerca ──────────────────────────────────────────────────────────
+
+function applyFilter() {
+  const q = currentSearch.toLowerCase();
+  filtered = allTickers.filter(t => {
+    const regionOk = currentFilter === 'all' || t.region === currentFilter;
+    const searchOk = !q || t.name.toLowerCase().includes(q) || t.ticker.toLowerCase().includes(q);
+    return regionOk && searchOk;
+  });
+  currentPage = 0;
+  renderPage();
+}
+
+// ── Rendering pagina ──────────────────────────────────────────────────────────
+
+function renderPage() {
+  const total = filtered.length;
+  const totalPages = Math.max(1, Math.ceil(total / PER_PAGE));
+  currentPage = Math.min(currentPage, totalPages - 1);
+
+  const start = currentPage * PER_PAGE;
+  const slice = filtered.slice(start, start + PER_PAGE);
+
+  // Distruggi chart precedenti
+  Object.values(chartInstances).forEach(c => c.destroy());
+  chartInstances = {};
+
+  const grid = document.getElementById('grid');
+  grid.innerHTML = '';
+
+  slice.forEach(t => grid.appendChild(buildCard(t)));
+
+  // Costruisci chart dopo il primo paint
+  requestAnimationFrame(() => {
+    slice.forEach(t => buildChart(t));
+  });
+
+  // Paginazione
+  document.getElementById('btn-prev').disabled = currentPage === 0;
+  document.getElementById('btn-next').disabled = currentPage >= totalPages - 1;
+  document.getElementById('page-info').textContent =
+    `Pagina ${currentPage + 1} di ${totalPages}  ·  ${total} titoli`;
+}
+
+// ── Costruzione card ──────────────────────────────────────────────────────────
+
+function buildCard(t) {
+  const quotes = allQuotes[t.ticker] || [];
+  const last   = quotes.at(-1);
+  const prev   = quotes.at(-2);
+
+  let priceHtml  = '<span class="no-data">Nessun dato disponibile</span>';
+  let changeHtml = '';
+
+  if (last) {
+    const price = last.adjClose;
+    const cur   = last.currency;
+    priceHtml = `<span class="card-price">${fmt(price, cur)}<span class="card-currency">${cur}</span></span>`;
+
+    if (prev && prev.adjClose) {
+      const pct = ((price - prev.adjClose) / prev.adjClose) * 100;
+      const sign = pct >= 0 ? '+' : '';
+      const cls  = pct > 0.05 ? 'up' : pct < -0.05 ? 'down' : 'flat';
+      changeHtml = `<span class="card-change ${cls}">${sign}${pct.toFixed(2)}%</span>`;
+    }
+  }
+
+  const canvasId = 'c_' + t.ticker.replace(/[^a-zA-Z0-9]/g, '_');
+  const div = document.createElement('div');
+  div.className = 'card';
+  div.innerHTML = `
+    <div class="card-top">
+      <div class="card-info">
+        <div class="card-name" title="${t.name}">${t.name}</div>
+        <div class="card-ticker">${t.ticker}</div>
+      </div>
+      <span class="badge badge-${t.region}">${t.region}</span>
+    </div>
+    <div class="chart-wrap">
+      ${quotes.length > 1
+        ? `<canvas id="${canvasId}"></canvas>`
+        : `<div class="no-data">Nessun dato</div>`}
+    </div>
+    <div class="card-bottom">
+      ${priceHtml}
+      ${changeHtml}
+    </div>`;
+  return div;
+}
+
+// ── Costruzione Chart.js ──────────────────────────────────────────────────────
+
+function buildChart(t) {
+  const quotes = allQuotes[t.ticker] || [];
+  if (quotes.length < 2) return;
+
+  const canvasId = 'c_' + t.ticker.replace(/[^a-zA-Z0-9]/g, '_');
+  const canvas   = document.getElementById(canvasId);
+  if (!canvas) return;
+
+  const labels   = quotes.map(q => q.date);
+  const values   = quotes.map(q => q.adjClose);
+  const currency = quotes.at(-1)?.currency || '';
+
+  const first = values[0], last = values.at(-1);
+  const up    = last >= first;
+  const lineColor = up ? '#3fb950' : '#f85149';
+  const fillColor = up ? 'rgba(63,185,80,0.08)' : 'rgba(248,81,73,0.08)';
+
+  const chart = new Chart(canvas, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [{
+        data: values,
+        borderColor: lineColor,
+        backgroundColor: fillColor,
+        fill: true,
+        tension: 0.3,
+        pointRadius: 0,
+        pointHoverRadius: 4,
+        pointHoverBackgroundColor: lineColor,
+        pointHoverBorderColor: '#fff',
+        pointHoverBorderWidth: 1.5,
+        borderWidth: 1.5,
+      }],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          enabled: true,
+          mode: 'index',
+          intersect: false,
+          backgroundColor: '#1c2129',
+          titleColor: '#7d8590',
+          bodyColor: '#e6edf3',
+          borderColor: '#30363d',
+          borderWidth: 1,
+          padding: { top: 7, bottom: 7, left: 10, right: 10 },
+          titleFont: { size: 11 },
+          bodyFont: { size: 12, weight: '700' },
+          displayColors: false,
+          callbacks: {
+            title(items) {
+              return fmtDate(items[0].label);
+            },
+            label(ctx) {
+              const v = ctx.parsed.y;
+              return `${fmt(v, currency)}  ${currency}`;
+            },
+          },
+        },
+      },
+      scales: {
+        x: { display: false },
+        y: {
+          display: true,
+          position: 'right',
+          grid: { color: 'rgba(255,255,255,0.04)', drawBorder: false },
+          ticks: {
+            color: '#7d8590',
+            font: { size: 9 },
+            maxTicksLimit: 3,
+            callback(val) { return fmt(val, currency); },
+          },
+          border: { display: false },
+        },
+      },
+      interaction: { mode: 'nearest', axis: 'x', intersect: false },
+    },
+  });
+
+  chartInstances[canvasId] = chart;
+}
+
+// ── Aggiorna dati dal server ──────────────────────────────────────────────────
+
+async function triggerFetch(force = false) {
+  if (fetchPending) return;
+  fetchPending = true;
+
+  const btn  = document.getElementById('btn-fetch');
+  const icon = document.getElementById('fetch-icon');
+  btn.disabled = true;
+  icon.style.animation = 'spin .7s linear infinite';
+  setOverlay(true, 'Scaricamento quotazioni da Yahoo Finance…\n(può richiedere 30–60 secondi)');
+
+  try {
+    const res = await fetch('/api/fetch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ force }),
+    });
+    const data = await res.json();
+
+    if (!res.ok) throw new Error(data.error || 'Errore server');
+
+    showToast(`✓ Aggiornamento completato — ${data.fetched ?? 0} file salvati.`, 'ok');
+    await loadData(); // ricarica tutto
+  } catch (err) {
+    showToast('Errore: ' + err.message, 'err', 6000);
+    setOverlay(false);
+  } finally {
+    fetchPending = false;
+    btn.disabled = false;
+    icon.style.animation = '';
+  }
+}
+
+// ── Event listeners ───────────────────────────────────────────────────────────
+
+// Filtri regione
+document.querySelectorAll('.filter-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    currentFilter = btn.dataset.region;
+    applyFilter();
+  });
+});
+
+// Ricerca
+document.getElementById('search').addEventListener('input', e => {
+  currentSearch = e.target.value.trim();
+  applyFilter();
+});
+
+// Paginazione
+document.getElementById('btn-prev').addEventListener('click', () => {
+  if (currentPage > 0) { currentPage--; renderPage(); }
+});
+document.getElementById('btn-next').addEventListener('click', () => {
+  const maxPage = Math.ceil(filtered.length / PER_PAGE) - 1;
+  if (currentPage < maxPage) { currentPage++; renderPage(); }
+});
+
+// Aggiorna dati
+document.getElementById('btn-fetch').addEventListener('click', () => triggerFetch(false));
+
+// ── Avvio ─────────────────────────────────────────────────────────────────────
+loadData();
+</script>
+</body>
+</html>
